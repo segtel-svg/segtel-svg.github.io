@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Cupom</title>
+<style id="pg">@page{size:80mm 200mm;margin:0}</style>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#fff;color:#000}
+#pr{width:72mm;margin:0 auto;padding:2mm 0}
+.rc{font:10px/1.2 Arial,Helvetica,sans-serif;color:#000;background:#fff;padding:2px;width:100%}
+.rc .c{text-align:center}
+.rc hr{border:0;border-top:1px dashed #000;margin:3px 0}
+.rc .r{display:flex;justify-content:space-between;gap:6px}
+.rc .ri{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px;margin:2px 0;align-items:start}
+.rc .ri b{text-align:right}
+.rc .lg{display:block;margin:0 auto 3px;max-width:40%;max-height:48px}
+#bar{font:15px system-ui,sans-serif;text-align:center;padding:12px}
+#bar button{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid #d6338a;background:#d6338a;color:#fff;cursor:pointer;margin:4px}
+#bar button.s{background:#fff;color:#d6338a}
+@media screen{body{background:#f3f3f3}#pr{background:#fff;margin:0 auto 20px;box-shadow:0 0 6px #0003}}
+@media print{#bar{display:none}}
+</style>
+</head>
+<body>
+<div id="bar"><button id="again">🖨️ Imprimir de novo</button><button id="close" class="s">Fechar</button></div>
+<div id="pr"><p class="c" style="font:14px sans-serif;padding:20px">Carregando o cupom…</p></div>
+<script>
+// Página de impressão do PDV Star Bella.
+// Os dados do cupom chegam só no endereço da aba (depois do #), que o navegador nunca envia ao servidor.
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brl=n=>(+n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const $=i=>document.getElementById(i);
+
+async function decode(h){
+  const b=atob(h.replace(/-/g,'+').replace(/_/g,'/'));
+  const u=Uint8Array.from(b,c=>c.charCodeAt(0));
+  const st=new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return JSON.parse(await new Response(st).text());
+}
+
+function receipt(c,s){
+  const D=new Date(s.t).toLocaleString('pt-BR').replace(',',''),pg=s.recv&&s.pay==='Dinheiro'?s.recv:s.total;
+  const R=(a,b,x)=>`<div class="r"${x?' style="font-weight:700"':''}><span>${a}</span><span>${b}</span></div>`;
+  const logo=/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(c.logo||'')?`<img class="lg" src="${c.logo}" alt="">`:'';
+  return `<div class="rc">${logo}<div class="c" style="font-size:12px"><b>COMPROVANTE DE VENDA</b></div>`+
+  `<div class="c" style="margin-top:3px">${esc(c.name)}${c.sub?'<br>'+esc(c.sub):''}${c.cnpj?'<br>CNPJ: '+esc(c.cnpj):''}<br>Telefone: ${esc(c.tel)}${c.ig?'<br>'+esc(c.ig):''}</div>`+
+  `<div class="c" style="margin-top:3px">${esc(c.addr)}</div><div class="c" style="margin:3px 0"><b>VENDA ${esc(s.n||'-')}</b></div>`+
+  `<div>CLIENTE: ${esc(s.cname||'Não informado')}</div><div>VENDEDOR: ${esc(s.vend||'Não informado')}</div><div style="margin:2px 0">Data: ${esc(D)}</div>`+
+  `<hr><div>CODIGO | DESC | QTD | VL. UNIT | VL. TOTAL</div><hr>`+
+  (s.items||[]).map(i=>`<div class="ri"><span>${esc(i[0]||'-')}</span><span>${esc(String(i[1]).toUpperCase())}</span><span>${+i[2]||0}x ${brl(i[3])}</span><b>${brl((+i[2]||0)*(+i[3]||0))}</b></div>`).join('')+
+  `<hr>${R('Valor bruto',brl(s.sub))}${R('Desconto na venda',brl(s.disc))}${R('Desconto nos itens',brl(0))}${R('Acréscimo na venda',brl(0))}${R('LÍQUIDO TOTAL',brl(s.total),1)}`+
+  `<div class="c" style="margin-top:3px"><b>FORMA DE PAGAMENTO</b></div>${R('TIPO DE PAGAMENTO |','VALOR')}<hr>${R(esc(s.pay)+' 1x',brl(pg))}`+
+  `<div style="text-align:right;margin-top:3px">TROCO: ${brl(s.troco||0)}</div><div style="text-align:right;margin-top:4px">${esc(c.msg)}<br>${esc(D)}</div></div>`;
+}
+
+function fit(w){
+  const h=Math.ceil($('pr').offsetHeight/3.7795)+2;
+  $('pg').textContent='@page{size:'+w+'mm '+h+'mm;margin:0}';
+}
+
+async function start(){
+  const h=location.hash.slice(1);
+  if(!h){$('pr').innerHTML='<p class="c" style="font:14px sans-serif;padding:20px">Abra esta página pelo botão Imprimir do PDV.</p>';return}
+  let d;
+  try{d=await decode(h)}catch(e){$('pr').innerHTML='<p class="c" style="font:14px sans-serif;padding:20px">Não consegui ler este cupom. Clique em Imprimir de novo no PDV.</p>';return}
+  const w=d.c&&d.c.w==='58'?'58':'80';
+  $('pr').style.width=w==='58'?'48mm':'72mm';
+  $('pr').innerHTML=receipt(d.c||{},d.s||{});
+  document.title='Cupom '+(d.s&&d.s.n||'');
+  const imgs=[...document.images].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r}));
+  await Promise.all(imgs);
+  fit(w);
+  setTimeout(()=>print(),150);
+}
+$('again').onclick=()=>print();
+$('close').onclick=()=>{window.close();setTimeout(()=>{$('bar').textContent='Pode fechar esta aba.'},300)};
+addEventListener('afterprint',()=>{setTimeout(()=>window.close(),300)});
+addEventListener('hashchange',start);
+start();
+}
+</script>
+</body>
+</html>
